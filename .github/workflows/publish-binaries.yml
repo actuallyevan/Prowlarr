@@ -22,6 +22,8 @@ on:
         required: false
 
 env:
+  # Report NuGet vulnerability advisories as warnings instead of failing restore
+  WarningsNotAsErrors: 'NU1901;NU1902;NU1903;NU1904'
   INNOVERSION: 6.7.2
 
 jobs:
@@ -60,8 +62,18 @@ jobs:
           echo "MAJORVERSION=${UPSTREAM_VERSION%.*}" >> "$GITHUB_ENV"
           echo "MINORVERSION=${UPSTREAM_VERSION##*.}" >> "$GITHUB_ENV"
 
-      - name: Set up Node.js (Volta)
-        uses: volta-cli/action@v5
+      - name: Get Node.js Version
+        id: node_version
+        shell: bash
+        # Upstream pins Node.js in azure-pipelines.yml
+        run: |
+          echo "version=$(sed -n "s/^ *nodeVersion: *'\(.*\)'.*/\1/p" azure-pipelines.yml | tr X x)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.node_version.outputs.version }}
+          package-manager-cache: false
 
       - name: Set up .NET Core
         uses: actions/setup-dotnet@v6

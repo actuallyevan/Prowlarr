@@ -23,6 +23,8 @@ permissions:
   checks: write
 
 env:
+  # Report NuGet vulnerability advisories as warnings instead of failing restore
+  WarningsNotAsErrors: 'NU1901;NU1902;NU1903;NU1904'
   RAW_BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
 
 jobs:
@@ -42,8 +44,18 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Setup Node.js (Volta)
-        uses: volta-cli/action@v5
+      - name: Get Node.js Version
+        id: node_version
+        shell: bash
+        # Upstream pins Node.js in azure-pipelines.yml
+        run: |
+          echo "version=$(sed -n "s/^ *nodeVersion: *'\(.*\)'.*/\1/p" azure-pipelines.yml | tr X x)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.node_version.outputs.version }}
+          package-manager-cache: false
 
       - name: Setup Variables
         id: variables

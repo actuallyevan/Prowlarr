@@ -24,6 +24,10 @@ on:
     workflows: ["Build"]
     types: [completed]
 
+env:
+  # Report NuGet vulnerability advisories as warnings instead of failing restore
+  WarningsNotAsErrors: 'NU1901;NU1902;NU1903;NU1904'
+
 jobs:
   docker:
     runs-on: ubuntu-latest
@@ -123,8 +127,18 @@ jobs:
           echo "UPSTREAM_VERSION=$UPSTREAM_VERSION" >> "$GITHUB_OUTPUT"
           echo "FRAMEWORK=$FRAMEWORK" >> "$GITHUB_ENV"
 
-      - name: Set up Node.js (Volta)
-        uses: volta-cli/action@v5
+      - name: Get Node.js Version
+        id: node_version
+        shell: bash
+        # Upstream pins Node.js in azure-pipelines.yml
+        run: |
+          echo "version=$(sed -n "s/^ *nodeVersion: *'\(.*\)'.*/\1/p" azure-pipelines.yml | tr X x)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.node_version.outputs.version }}
+          package-manager-cache: false
 
       - name: Set up .NET Core
         uses: actions/setup-dotnet@v6
