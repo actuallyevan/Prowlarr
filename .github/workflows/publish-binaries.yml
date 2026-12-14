@@ -134,7 +134,7 @@ jobs:
 
       - name: Package Archives (.tar.gz / .zip)
         shell: bash
-        run: .github/actions/package/package.sh
+        run: bash .github/actions/package/package.sh
         env:
           FRAMEWORK: ${{ needs.build.outputs.framework }}
           BRANCH: ${{ inputs.branch }}
