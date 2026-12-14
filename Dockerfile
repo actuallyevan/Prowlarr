@@ -2,7 +2,6 @@
 ARG BASE_IMAGE=ghcr.io/linuxserver/prowlarr:latest
 
 FROM scratch AS binaries
-ARG TARGETARCH
 COPY _artifacts/linux-musl-x64/*/Prowlarr /amd64
 COPY _artifacts/linux-musl-arm64/*/Prowlarr /arm64
 

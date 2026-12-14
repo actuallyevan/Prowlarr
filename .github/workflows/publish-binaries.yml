@@ -7,6 +7,9 @@ on:
         description: 'Branch name the release is built from'
         required: true
         default: master
+      fork_tag:
+        description: 'Fork release tag to publish (defaults to the newest fork tag on the branch)'
+        required: false
   workflow_call:
     inputs:
       branch:
@@ -22,15 +25,19 @@ env:
   INNOVERSION: 6.7.2
 
 jobs:
-  release:
+  build:
+    name: Build Packages & Installers
     runs-on: windows-latest
-    permissions:
-      contents: write
+    outputs:
+      fork_tag: ${{ steps.get_version.outputs.FORK_TAG }}
+      fork_version: ${{ steps.get_version.outputs.FORK_VERSION }}
+      upstream_version: ${{ steps.get_version.outputs.UPSTREAM_VERSION }}
+      framework: ${{ steps.get_version.outputs.FRAMEWORK }}
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ inputs.fork_tag || inputs.branch }}
           fetch-depth: 0
 
       - name: Extract Version
@@ -38,59 +45,102 @@ jobs:
         shell: bash
         run: |
           TAG="${{ inputs.fork_tag }}"
-          if [ -z "$TAG" ]; then
-            TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0.0")
+          if [ -z "$TAG" ] && ! TAG=$(git describe --tags --abbrev=0 --match 'v*.*.*.*.*' --exclude '*-*'); then
+            echo "::error::No fork release tag found on ${{ inputs.branch }}"
+            exit 1
           fi
           FORK_VERSION="${TAG#v}"
-          UPSTREAM_VERSION="${FORK_VERSION%%-*}"
+          UPSTREAM_VERSION="${FORK_VERSION%.*}"
+          FRAMEWORK=$(git grep -h -m 1 "<TargetFrameworks>" src/NzbDrone.Core/ | sed -e 's/.*<TargetFrameworks>\(.*\)<\/TargetFrameworks>.*/\1/')
 
           echo "FORK_TAG=$TAG" >> "$GITHUB_OUTPUT"
           echo "FORK_VERSION=$FORK_VERSION" >> "$GITHUB_OUTPUT"
           echo "UPSTREAM_VERSION=$UPSTREAM_VERSION" >> "$GITHUB_OUTPUT"
+          echo "FRAMEWORK=$FRAMEWORK" >> "$GITHUB_OUTPUT"
           echo "MAJORVERSION=${UPSTREAM_VERSION%.*}" >> "$GITHUB_ENV"
           echo "MINORVERSION=${UPSTREAM_VERSION##*.}" >> "$GITHUB_ENV"
 
-      - name: Extract Target Framework
-        shell: bash
-        run: |
-          FRAMEWORK=$(git grep -h -m 1 "<TargetFrameworks>" src/NzbDrone.Core/ | sed -e 's/.*<TargetFrameworks>\(.*\)<\/TargetFrameworks>.*/\1/')
-          echo "FRAMEWORK=$FRAMEWORK" >> "$GITHUB_ENV"
-
       - name: Set up Node.js (Volta)
-        uses: volta-cli/action@v4
+        uses: volta-cli/action@v5
 
       - name: Set up .NET Core
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
       - name: Build All Packages + Windows Installer
         shell: bash
-        run: ./build.sh --backend --frontend --packages --installer -f "${{ env.FRAMEWORK }}"
+        run: ./build.sh --backend --frontend --packages --installer -f "${{ steps.get_version.outputs.FRAMEWORK }}"
         env:
           PROWLARRVERSION: ${{ steps.get_version.outputs.UPSTREAM_VERSION }}
           BRANCH: ${{ inputs.branch }}
           BUILD_SOURCEBRANCHNAME: ${{ inputs.branch }}
 
-      - name: Install zip tool
-        shell: cmd
-        run: choco install zip -y
+      - name: Apply Fork Version to Installers
+        shell: bash
+        run: |
+          UPSTREAM_VERSION="${{ steps.get_version.outputs.UPSTREAM_VERSION }}"
+          FORK_VERSION="${{ steps.get_version.outputs.FORK_VERSION }}"
+          mkdir -p _installers
+          for exe in distribution/windows/setup/output/Prowlarr.*.exe; do
+            name="$(basename "$exe")"
+            cp "$exe" "_installers/${name/$UPSTREAM_VERSION/$FORK_VERSION}"
+          done
 
-      - name: Package Archives (.tar.gz / .zip / .exe)
+      - name: Upload Packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: _artifacts/
+          if-no-files-found: error
+
+      - name: Upload Installers
+        uses: actions/upload-artifact@v7
+        with:
+          name: installers
+          path: _installers/*.exe
+          if-no-files-found: error
+
+  # Archives are created on Linux, like upstream, so executable permissions are preserved
+  release:
+    name: Package & Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.fork_tag }}
+
+      - name: Download Packages
+        uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: _artifacts
+
+      - name: Package Archives (.tar.gz / .zip)
         shell: bash
         run: .github/actions/package/package.sh
         env:
-          FRAMEWORK: ${{ env.FRAMEWORK }}
+          FRAMEWORK: ${{ needs.build.outputs.framework }}
           BRANCH: ${{ inputs.branch }}
-          PROWLARRVERSION: ${{ steps.get_version.outputs.FORK_VERSION }}
+          PROWLARRVERSION: ${{ needs.build.outputs.fork_version }}
+
+      - name: Download Installers
+        uses: actions/download-artifact@v8
+        with:
+          name: installers
+          path: _artifacts
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.get_version.outputs.FORK_TAG }}
-          name: Prowlarr v${{ steps.get_version.outputs.FORK_VERSION }}
+          tag_name: ${{ needs.build.outputs.fork_tag }}
+          name: Prowlarr v${{ needs.build.outputs.fork_version }}
           body: |
-            Based on upstream Prowlarr [v${{ steps.get_version.outputs.UPSTREAM_VERSION }}](https://github.com/Prowlarr/Prowlarr/releases/tag/v${{ steps.get_version.outputs.UPSTREAM_VERSION }}).
+            Based on upstream Prowlarr [v${{ needs.build.outputs.upstream_version }}](https://github.com/Prowlarr/Prowlarr/releases/tag/v${{ needs.build.outputs.upstream_version }}).
           generate_release_notes: true
           draft: false
           prerelease: false
@@ -98,5 +148,3 @@ jobs:
             _artifacts/*.tar.gz
             _artifacts/*.zip
             _artifacts/*.exe
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

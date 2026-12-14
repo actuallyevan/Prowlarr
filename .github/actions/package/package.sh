@@ -2,7 +2,6 @@
 
 outputFolder=_output
 artifactsFolder=_artifacts
-uiFolder="$outputFolder/UI"
 framework="${FRAMEWORK:=net8.0}"
 
 mkdir -p $artifactsFolder
@@ -20,12 +19,9 @@ do
     
   echo "Creating package for $name"
 
-  echo "Copying UI"
-  cp -r $uiFolder $prowlarrFolder
-  
   echo "Setting permissions"
-  find $prowlarrFolder -name "Prowlarr" -exec chmod a+x {} 2>/dev/null || true
-  find $prowlarrFolder -name "Prowlarr.Update" -exec chmod a+x {} 2>/dev/null || true
+  find $prowlarrFolder -name "Prowlarr" -exec chmod a+x {} \;
+  find $prowlarrFolder -name "Prowlarr.Update" -exec chmod a+x {} \;
   
   if [[ "$name" == *"osx"* ]]; then
     echo "Creating macOS package"
@@ -60,14 +56,5 @@ do
     else
       (cd $folderName; zip -rq "../../../$artifactsFolder/$archiveName.zip" ./Prowlarr)
     fi
-  fi
-done
-
-# Copy Inno Setup Windows installers if present and apply fork version
-upstream_ver="${PROWLARRVERSION%%-*}"
-for exe in distribution/windows/setup/output/Prowlarr.*.exe; do
-  if [ -f "$exe" ]; then
-    name="$(basename "$exe")"
-    cp "$exe" "_artifacts/${name/$upstream_ver/$PROWLARRVERSION}"
   fi
 done

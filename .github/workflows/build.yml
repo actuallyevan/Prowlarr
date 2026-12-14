@@ -33,23 +33,23 @@ jobs:
       version: ${{ steps.variables.outputs.version }}
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
       - name: Setup Node.js (Volta)
-        uses: volta-cli/action@v4
+        uses: volta-cli/action@v5
 
       - name: Setup Variables
         id: variables
         shell: bash
         run: |
-          TAG=$(git describe --tags --abbrev=0 --exclude "*-*" 2>/dev/null || echo "v0.0.0.0")
+          TAG=$(git describe --tags --abbrev=0 --exclude "*-*" --exclude "v*.*.*.*.*" 2>/dev/null || echo "v0.0.0.0")
           PROWLARR_VERSION="${TAG#v}"
           FRAMEWORK=$(git grep -h -m 1 "<TargetFrameworks>" src/NzbDrone.Core/ | sed -e 's/.*<TargetFrameworks>\(.*\)<\/TargetFrameworks>.*/\1/')
           echo "PROWLARR_VERSION=$PROWLARR_VERSION" >> "$GITHUB_ENV"
@@ -66,20 +66,14 @@ jobs:
           BRANCH: ${{ env.BRANCH }}
           BUILD_SOURCEBRANCHNAME: ${{ env.BRANCH }}
 
-      - name: Upload UI Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: build_ui
-          path: _output/UI/**/*
-
       - name: Upload Linux Build Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build_linux
           path: _artifacts/linux-*/**/*
 
       - name: Publish linux-x64 Test Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tests-linux-x64
           path: _tests/${{ env.FRAMEWORK }}/linux-x64/publish/**/*
@@ -89,15 +83,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
       - name: Download Test Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tests-linux-x64
           path: _tests
@@ -116,7 +110,7 @@ jobs:
 
       - name: Upload Unit Test Results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: results-unit-linux
           path: TestResult.xml
@@ -135,7 +129,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        postgres: [14, 15]
+        postgres: [15, 16, 18]
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}
@@ -155,15 +149,15 @@ jobs:
       Prowlarr__Postgres__Password: prowlarr
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
       - name: Download Test Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tests-linux-x64
           path: _tests
@@ -182,7 +176,7 @@ jobs:
 
       - name: Upload Unit Test Results (Postgres)
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: results-unit-linux-postgres-${{ matrix.postgres }}
           path: TestResult.xml
@@ -200,21 +194,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
       - name: Download Test Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tests-linux-x64
           path: _tests
 
       - name: Download Build Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: build_linux
           path: _output
@@ -243,7 +237,7 @@ jobs:
 
       - name: Upload Integration Test Results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: results-integration-linux
           path: TestResult.xml
@@ -262,7 +256,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        postgres: [14, 15]
+        postgres: [15, 16, 18]
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}
@@ -282,21 +276,21 @@ jobs:
       Prowlarr__Postgres__Password: prowlarr
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
       - name: Download Test Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tests-linux-x64
           path: _tests
 
       - name: Download Build Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: build_linux
           path: _output
@@ -325,7 +319,7 @@ jobs:
 
       - name: Upload Integration Test Results (Postgres)
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: results-integration-linux-postgres-${{ matrix.postgres }}
           path: TestResult.xml
@@ -343,21 +337,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
       - name: Download Test Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tests-linux-x64
           path: _tests
 
       - name: Download Build Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: build_linux
           path: _output
@@ -386,7 +380,7 @@ jobs:
 
       - name: Upload Automation Test Results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: results-automation-linux
           path: TestResult.xml
