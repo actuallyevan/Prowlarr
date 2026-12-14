@@ -1,0 +1,96 @@
+name: Sync Sonarr User Agent
+
+# The download cache presents Prowlarr as Sonarr; keep that version at the latest Sonarr v4 release
+on:
+  workflow_run:
+    workflows: ["Sync Official Prowlarr Release"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  BASE_BRANCH: master
+  USER_AGENT_FILE: src/NzbDrone.Common/Http/UserAgentBuilder.cs
+
+jobs:
+  check-and-update:
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out base branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BASE_BRANCH }}
+          token: ${{ secrets.SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Compare Sonarr versions
+        id: versions
+        shell: bash
+        run: |
+          TAG=$(gh api "repos/Sonarr/Sonarr/releases?per_page=100" \
+            --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("v4.")))][0].tag_name // empty')
+          LATEST="${TAG#v}"
+          CURRENT=$(sed -n 's|.*"Sonarr/\([0-9.]*\) (.*|\1|p' "$USER_AGENT_FILE")
+
+          if [ -z "$LATEST" ] || [ -z "$CURRENT" ]; then
+            echo "::error::Could not determine Sonarr versions (latest: '${LATEST}', current: '${CURRENT}')"
+            exit 1
+          fi
+
+          echo "Latest Sonarr v4 release: $LATEST, user agent: $CURRENT"
+          echo "LATEST=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "CURRENT=$CURRENT" >> "$GITHUB_OUTPUT"
+
+      - name: Create PR if user agent is outdated
+        if: steps.versions.outputs.LATEST != steps.versions.outputs.CURRENT
+        shell: bash
+        env:
+          LATEST: ${{ steps.versions.outputs.LATEST }}
+          CURRENT: ${{ steps.versions.outputs.CURRENT }}
+        run: |
+          BRANCH="sonarr-user-agent-v${LATEST}"
+
+          if gh pr view "$BRANCH" >/dev/null 2>&1; then
+            echo "PR for branch $BRANCH already exists. Skipping PR creation."
+            exit 0
+          fi
+
+          sed -i \
+            -e "s|\"Sonarr/${CURRENT} (|\"Sonarr/${LATEST} (|" \
+            -e "s|\"Sonarr/${CURRENT%.*.*}\"|\"Sonarr/${LATEST%.*.*}\"|" \
+            "$USER_AGENT_FILE"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git commit -am "Update Sonarr user agent to ${LATEST}"
+          git push origin "$BRANCH"
+
+          gh pr create \
+            --base "$BASE_BRANCH" \
+            --head "$BRANCH" \
+            --title "Update Sonarr user agent to ${LATEST}" \
+            --body "Sonarr \`v${LATEST}\` is the latest Sonarr v4 release; the download cache user agent still says \`${CURRENT}\`."
+
+      - name: Close superseded user agent PRs
+        shell: bash
+        env:
+          LATEST: ${{ steps.versions.outputs.LATEST }}
+        run: |
+          CURRENT_BRANCH="sonarr-user-agent-v${LATEST}"
+
+          gh pr list --state open --limit 100 --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("sonarr-user-agent-")) | "\(.number) \(.headRefName)"' |
+          while read -r NUMBER BRANCH; do
+            if [ "$BRANCH" = "$CURRENT_BRANCH" ]; then
+              continue
+            fi
+
+            echo "Closing #$NUMBER ($BRANCH)"
+            gh pr close "$NUMBER" --delete-branch --comment "Superseded by Sonarr \`v${LATEST}\`."
+          done
