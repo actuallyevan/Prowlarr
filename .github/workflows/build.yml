@@ -383,6 +383,7 @@ jobs:
           chmod +x _tests/test.sh
           chmod +x ./bin/Prowlarr 2>/dev/null || true
           chmod +x _tests/bin/Prowlarr 2>/dev/null || true
+          chmod +x _tests/selenium-manager 2>/dev/null || true
 
       - name: Run Automation Tests
         shell: bash
